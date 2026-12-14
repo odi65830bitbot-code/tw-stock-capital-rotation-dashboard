@@ -198,8 +198,8 @@ type GlobalNews = {
 };
 
 const MENU: Array<{ key: MenuKey; label: string; desc: string }> = [
+  { key: "rotation", label: "盤後訊號", desc: "持股異動與市場訊號" },
   { key: "openstock", label: "OpenStock 研究室", desc: "台股搜尋、圖表與公司研究" },
-  { key: "rotation", label: "投資決策首頁", desc: "持股警示、首買首賣、共振" },
   { key: "stock", label: "個股雷達", desc: "價格、法人、營收、籌碼趨勢" },
   { key: "bigMoney", label: "大戶動向", desc: "法人、主力 Proxy、夜盤" },
   { key: "chips", label: "籌碼分析", desc: "融資融券、借券、持股" },
@@ -610,7 +610,7 @@ function PageRouter({
       </Suspense>;
     case "rotation":
       return (
-        <InvestorHome datasets={datasets} portfolio={portfolio} portfolioLoaded={portfolioLoaded} onNavigateToStock={onNavigateToStock} news={globalNews} />
+        <InvestorHome datasets={datasets} portfolio={portfolio} portfolioLoaded={portfolioLoaded} onNavigateToStock={onNavigateToStock} />
       );
     case "charts":
       return (
@@ -2124,7 +2124,7 @@ function TopBar({ active, datasets }: { active: MenuKey; datasets: Record<string
         <p>{MENU.find((item) => item.key === active)?.desc}</p>
       </div>
       <div className="topbar-meta" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <span className="topbar-stat"><strong>{ready}</strong> 份資料已載入</span>
+        {active !== "rotation" && <span className="topbar-stat"><strong>{ready}</strong> 份資料已載入</span>}
         
         {/* Progress and status lightbar */}
         {(isUpdating || updateState.status === 'success' || updateState.status === 'error') ? (
@@ -2150,7 +2150,7 @@ function TopBar({ active, datasets }: { active: MenuKey; datasets: Record<string
             </div>
           </div>
         ) : (
-          <span className="topbar-stat is-muted"><strong>{missing}</strong> 份資料未更新</span>
+          active !== "rotation" && <span className="topbar-stat is-muted"><strong>{missing}</strong> 份資料未更新</span>
         )}
 
         <button 

@@ -1,0 +1,34 @@
+.investor {font-variant-numeric:tabular-nums; font-size:14px; padding:clamp(14px,2.2vw,30px); border:1px solid var(--line); border-radius:20px; background:var(--panel)}
+.iv-head,.iv-tabs {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.iv-head {justify-content:space-between;gap:16px}
+.investor small,.iv-note,.investor details,.iv-head span,.iv-list article span {color:#59635d;font-size:13px}
+.investor h2 {margin:6px 0;font-size:clamp(21px,2vw,28px)}
+.investor button,.investor input {color:inherit;background:white;border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:42px}
+.iv-tabs {margin:22px 0 12px}
+.iv-tabs button[aria-pressed=true] {color:white;background:#20574f}
+.investor button:hover {border-color:#20574f}
+.iv-note {line-height:1.7;margin-bottom:12px}
+.iv-list article {display:grid;grid-template-columns:minmax(140px,1fr) minmax(105px,.65fr) 1.5fr 1.15fr;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
+.iv-list article button {font-weight:700;text-align:left;font-size:16px;border:0;padding:0}
+.iv-list article button:hover {text-decoration:underline}
+.iv-list article div small {display:block;margin-top:5px}
+.iv-list em,.iv-list b {font-size:12px;font-style:normal;color:#874508;background:#fff1d9;border-radius:5px;margin-left:6px;padding:3px 6px}
+.iv-list b {margin:0 5px 0 0}
+.iv-list strong[data-side="1"] {color:#ad332b}
+.iv-list strong[data-side="-1"] {color:#14704f}
+.iv-list>button {width:100%}
+.investor details {margin-top:18px;line-height:1.8}
+.investor summary {cursor:pointer}
+@media(max-width:980px){
+.iv-list article {grid-template-columns:1fr auto;gap:6px}
+.iv-list article div,.iv-list article span {grid-column:1/-1}
+.iv-list article button {min-height:36px}
+.iv-tabs button {padding:8px 10px}
+}
+@media(max-width:560px){
+.iv-head input {width:100%}
+.iv-tabs {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px}
+.iv-tabs button {font-size:13px}
+.alpha-main:has(.investor) .topbar {flex-direction:row;align-items:center;display:flex;justify-content:space-between;flex-wrap:wrap}
+.alpha-main:has(.investor) .topbar p {display:none}
+}

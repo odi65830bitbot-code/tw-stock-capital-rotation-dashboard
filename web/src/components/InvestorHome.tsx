@@ -1,70 +1,111 @@
 import { useState } from "react";
+import { validDate, priceAgeDays } from "../integrations/openstock/model";
+import "./investor-home.css";
 
-type Dataset = { status: string; data: Record<string, unknown> | null };
-type Factor = { name: string; side: number | null; detail: string };
-type Signal = { stock_code: string; stock_name: string; event: string | null; direction: number; reason: string; factors: Factor[]; trade_date: string };
-type Props = { datasets: Record<string, Dataset>; portfolio: { id: string }[]; portfolioLoaded: boolean; onNavigateToStock: (code: string) => void; news: { title: string; link: string; pubDate: string }[] };
-const categories = ["首買", "首賣", "首賣轉首買", "首買轉首賣", "多頭共振", "空頭共振"];
-const count = (s: Signal, side: number) => s.factors.filter(f => f.side === side).length;
-const matches = (s: Signal, category: string) => category === "全部" ? !!s.event || count(s,1)>=4 || count(s,-1)>=4 : category === "多頭共振" ? count(s,1)>=4 && s.direction===1 : category === "空頭共振" ? count(s,-1)>=4 && s.direction===-1 : s.event===category;
-const color = (n: number) => n>0 ? "#b91c1c" : n<0 ? "#15803d" : "inherit";
-export default function InvestorHome({ datasets, portfolio, portfolioLoaded, onNavigateToStock, news }: Props) {
-  const [filter,setFilter] = useState("全部");
-  const [limit,setLimit] = useState(15);
-  const ds = datasets.investorSignals;
-  const payload = ds?.data;
-  const signals = ds?.status==="ready" && payload?.status==="ok" && Array.isArray(payload.records) ? payload.records.filter((r): r is Signal => !!r && typeof r.stock_code==="string" && Array.isArray(r.factors)) : [];
-  const ready = ds?.status==="ready" && payload?.status==="ok" && signals.length>0;
-  const date = String(payload?.data_timestamp || "未提供");
-  const market = datasets.marketData?.data;
-  const index = (Array.isArray(market?.records) ? market.records : []).find(r=>r.index_name==="TAIEX");
-  const marketDate = String(index?.trade_date || market?.as_of_date || "未提供");
-  const today = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei"}).format(new Date());
-  const old = ready && date !== "未提供" && (Date.parse(today)-Date.parse(date))/86400000 > 3;
-  const byCode = new Map(signals.map(s=>[s.stock_code,s]));
-  const ids = [...new Set(portfolio.map(p=>String(p.id).trim()).filter(Boolean))];
-  const list = signals.filter(s=>matches(s,filter)).sort((a,b)=>Math.max(count(b,1),count(b,-1))-Math.max(count(a,1),count(a,-1)) || a.stock_code.localeCompare(b.stock_code));
-  const metric = (v: unknown) => typeof v==="number" && Number.isFinite(v) ? v.toLocaleString("zh-TW",{maximumFractionDigits:2}) : "未提供";
-  const row = (s: Signal) => <article key={s.stock_code} style={{borderTop:"1px solid var(--line)",padding:"12px 0"}}>
-    <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8}}>
-      <button type="button" onClick={()=>onNavigateToStock(s.stock_code)} style={{fontWeight:700}}>{s.stock_code} {s.stock_name}</button>
-      <strong style={{color:color(s.direction)}}>{s.event || (s.direction>0?"偏多狀態":s.direction<0?"偏空狀態":"中性")}</strong>
-      <span style={{color:color(1)}}>多 {count(s,1)}/6</span><span style={{color:color(-1)}}>空 {count(s,-1)}/6</span>
-      <span>缺資料 {s.factors.filter(f=>f.side===null).length} 項</span>
+type Row = Record<string, unknown>;
+type Props = {
+  datasets: Record<string, { status: string; data: Row | null }>;
+  portfolio: { id: string }[];
+  portfolioLoaded: boolean;
+  onNavigateToStock: (code: string) => void;
+};
+
+function index(records: unknown) {
+  const rows = new Map<string, Row>();
+  const seen = new Set<string>();
+  if (Array.isArray(records)) for (const r of records) {
+    const id = String(r?.stock_id ?? "").trim();
+    if (!id || seen.has(id)) { rows.delete(id); continue; }
+    seen.add(id);
+    rows.set(id, r);
+  }
+  return rows;
+}
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+function state(row?: Row) {
+  if (!row || !positive(row.close) || !positive(row.swing_defense)) return null;
+  const low = row.swing_defense;
+  const high = row.chandelier_exit_short ?? Number((low * 1.05).toFixed(2));
+  if (!positive(high)) return null;
+  const side = row.close <= low ? -1 : row.close >= high ? 1 : 0;
+  const reason = side < 0 ? `收盤 ${row.close} ≤ 防守 ${low}` :
+    side > 0 ? `收盤 ${row.close} ≥ 突破 ${high}` : `防守 ${low} · 收盤 ${row.close} · 突破 ${high}`;
+  return { side, reason: reason + (side >= 0 && row.chandelier_exit_short == null ? "（估算）" : "") };
+}
+
+export default function InvestorHome({ datasets, portfolio, portfolioLoaded, onNavigateToStock }: Props) {
+  const [filter, select] = useState("全部訊號");
+  const [limit, show] = useState(10);
+  const [query, search] = useState("");
+  const ds = datasets.goldenExit;
+  const date = validDate(ds?.data?.data_timestamp);
+  const age = priceAgeDays(date);
+  const prices = index(ds?.data?.records);
+  if (!ds || ds.status === "loading") return <p role="status">讀取盤後資料中…</p>;
+  if (ds.status !== "ready" || ds.data?.status !== "ok" || !date || age === null || age < 0 || !prices.size)
+    return <p role="alert">盤後資料或日期無法確認，暫停顯示訊號。</p>;
+  const context = datasets.investorSignals?.data;
+  const aligned = context?.version === "golden-context-v1" && context.status === "ok" && context.data_timestamp === date;
+  const prior = aligned && validDate(context.previous_date);
+  const previous = index(prior && prior < date && context?.previous);
+  const alpha = datasets.stockAlpha?.data;
+  const flows = index(aligned ? context.records : alpha?.data_timestamp === date && alpha.status === "ok" && alpha.records);
+  const held = new Set((Array.isArray(portfolio) ? portfolio : []).map(p=>String(p?.id ?? "").trim()).filter(Boolean));
+  const rows = Array.from(prices, ([id, r]) => {
+    const now = state(r);
+    const before = state(previous.get(id));
+    const side = now?.side;
+    const event = !before || !side || side === before.side ? "" :
+      side > 0 ? before.side < 0 ? "首賣轉首買" : "首買" : before.side > 0 ? "首買轉首賣" : "首賣";
+    const f = flows.get(id);
+    const parts = [f?.foreign_net_shares, f?.trustee_net_shares, f?.dealer_net_shares];
+    const net = parts.every((x): x is number => typeof x === "number" && Number.isFinite(x))
+      ? parts.reduce((a,b)=>a+b,0) : null;
+    const sync = !!side && net !== null && Math.sign(net) === side;
+    const name = String(r.stock_name || "");
+    return { id, name, now, before, event, net, sync, mine: held.has(id), side };
+  }).filter(r=>r.now).sort((a,b)=> Number(b.mine)-Number(a.mine) || Number(!!b.event)-Number(!!a.event)
+    || Number(b.sync)-Number(a.sync) || (a.side ?? 0)-(b.side ?? 0) || a.id.localeCompare(b.id));
+  const mine = rows.filter(r=>r.mine);
+  const alerts = rows.filter(r=>r.side);
+  const covered = rows.filter(r=>r.before).length;
+  const netCount = alerts.filter(r=>r.net !== null).length;
+  const filters = [
+    ["全部訊號", alerts], ["我的持股", mine], ["觸及防守", alerts.filter(r=>r.side===-1)],
+    ["強勢突破", alerts.filter(r=>r.side===1)], ["法人共振", alerts.filter(r=>r.sync)],
+    ...["首買","首賣","首買轉首賣","首賣轉首買"].map(k=>[k,alerts.filter(r=>r.event===k)])
+  ] as [string, typeof rows][];
+  const list = (filters.find(([k])=>k===filter)?.[1] ?? []).filter(r=>(r.id+r.name).includes(query.trim().toUpperCase()));
+  return <section className="investor">
+    <div className="iv-head">
+      <div><small>{age > 0 ? "歷史盤後" : "盤後"}　{date}　·　僅供觀察</small>
+        <h2>{!portfolioLoaded ? "讀取持股中…" : !held.size ? "市場訊號" :
+          `持股 ${held.size} 檔，${mine.filter(r=>r.side).length} 檔觸發`}</h2>
+        {held.size > mine.length && <span>缺少行情　{[...held].filter(id=>!mine.some(r=>r.id===id)).join("、")}</span>}
+        {portfolioLoaded && !held.size && <span>尚無持股資料，可到「我的持股」加入。</span>}
+      </div>
+      <input type="search" aria-label="篩選代號或名稱" placeholder="篩選代號或名稱" value={query} onChange={e=>{search(e.target.value);show(10)}}/>
     </div>
-    <p style={{margin:"6px 0"}}>{s.reason}</p>
-    <details><summary>觸發依據與共振明細</summary>{s.factors.map(f=><p key={f.name} style={{margin:"5px 0",color:color(f.side??0)}}>{f.name}：{f.side===null?"未提供":f.side>0?"多":f.side<0?"空":"中性"} · {f.detail}</p>)}</details>
-  </article>;
-  return <section className="page-stack">
-    <section className="panel">
-      <h2>市場狀態</h2>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12}}>
-        <div><small>加權指數</small><h3>{metric(index?.close)}</h3></div>
-        <div><small>漲跌幅</small><h3 style={{color:color(Number(index?.change_pct))}}>{metric(index?.change_pct)}{typeof index?.change_pct==="number"?"%":""}</h3></div>
-        <div><small>整戶融資維持率</small><h3>未接入</h3></div>
-      </div>
-      <small>大盤日期：{marketDate} · 盤後批次，非即時行情</small>
-    </section>
-    <section className="panel">
-      <h2>我的持股警示</h2>
-      {!portfolioLoaded ? <p>正在讀取持股…</p> : ids.length===0 ? <p>目前未讀取到持股，請至「我的持股」確認。</p> : <>
-        <p>已讀取 {ids.length} 檔 · 有資料 {ids.filter(id=>byCode.has(id)).length} 檔</p>
-        {ids.map(id=>byCode.get(id)).filter((s):s is Signal=>!!s).sort((a,b)=>Number(b.event==="首買轉首賣")-Number(a.event==="首買轉首賣") || count(b,-1)-count(a,-1)).map(row)}
-        {ids.filter(id=>!byCode.has(id)).map(id=><p key={id}><button onClick={()=>onNavigateToStock(id)}>{id}</button> · 訊號資料不足，不能判定無訊號</p>)}
-      </>}
-    </section>
-    <section className="panel">
-      <h2>買賣訊號與萬箭齊發</h2>
-      <p>資料日期：{date} · {ready? "已評估 "+signals.length+" 檔／當日樣本 "+String(payload?.total_records??"未知")+" 檔":"尚無可用訊號資料"}</p>
-      {old&&<p role="alert">歷史資料，非今日訊號；請先更新盤後資料。</p>}
-      <p>暫定 MA20 觀察模型，非原策略、未回測。共振為同向條件數，非勝率；基本面尚未接入。</p>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))",gap:8}}>
-        {categories.map(c=><button key={c} type="button" aria-pressed={filter===c} onClick={()=>{setFilter(c);setLimit(15)}} style={{textAlign:"left",padding:12,border:filter===c?"2px solid var(--accent)":"1px solid var(--line)",borderRadius:8,background:"transparent",color:"inherit"}}>{c}<br/><strong style={{fontSize:22,color:color(c==="首賣"||c==="首買轉首賣"||c==="空頭共振"?-1:1)}}>{ready?signals.filter(s=>matches(s,c)).length:"—"}</strong></button>)}
-      </div>
-      <p><button onClick={()=>{setFilter("全部");setLimit(15)}} aria-pressed={filter==="全部"}>全部訊號</button> · {filter}</p>
-      {!ready?<p role="status">{String(payload?.message || "等待盤後資料管線產生訊號檔案。")}</p>:list.length===0?<p>已評估樣本內無符合此分類的訊號。</p>:list.slice(0,limit).map(row)}
-      {list.length>limit&&<button onClick={()=>setLimit(n=>n+30)}>顯示更多（{list.length-limit} 檔）</button>}
-    </section>
-    <section className="panel"><h2>近期財經重點</h2>{news.length?news.slice(0,3).map(n=><p key={n.link}><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a> <small>{n.pubDate}</small></p>):<p>尚無新聞資料。</p>}</section>
+    <div className="iv-tabs">{filters.map(([k,items],i)=>{
+      const unknown = (i>=5 && !covered) || (i===4 && !netCount) || (i===1 && !portfolioLoaded);
+      if (i>=5 && !covered) return null;
+      return <button key={k} type="button" disabled={unknown} aria-pressed={filter===k} onClick={()=>{select(k);show(10)}}>{k}　{unknown?"—":items.length}</button>;
+    })}</div>
+    <div className="iv-note">{covered ? `前期 ${prior} · 可比對 ${covered}/${rows.length} 檔` : "缺前一交易日資料，首買、首賣與反轉暫不判定"}　·　法人資料涵蓋 {netCount}/{alerts.length} 檔訊號</div>
+    <div className="iv-list">
+      {!list.length && <p role="status">{filter==="我的持股" ? "目前沒有可比對的持股" : "此篩選下沒有符合的訊號"}</p>}
+      {list.slice(0,limit).map(r=><article key={r.id}>
+        <button type="button" onClick={()=>onNavigateToStock(r.id)}>{r.name} <small>{r.id}</small>{r.mine && <em>持股</em>}</button>
+        <strong data-side={r.side}>{r.event || (r.side===1?"強勢突破":r.side===-1?"觸及防守":"區間內")}</strong>
+        <div>{r.now?.reason}{r.event && <small>前期　{r.before?.reason}</small>}</div>
+        <span>{r.sync && <b>共振　</b>}{r.net===null ? "法人未提供" : `法人${r.net>0?"買超":r.net<0?"賣超":"持平"} ${Math.abs(r.net).toLocaleString("zh-TW")} 股`}</span>
+      </article>)}
+      {list.length>limit && <button type="button" onClick={()=>show(limit+10)}>再看 10 檔 · 尚有 {list.length-limit} 檔</button>}
+    </div>
+    <details><summary>訊號怎麼判定？</summary>
+      <p>沿用「黃金逃頂」。收盤 ≤ 防守價優先列入防守，收盤 ≥ 突破價列入突破。突破價缺值時沿用防守價 × 1.05 估算。</p>
+      <p>首頁新增觀察定義，尚未回測。前一交易日在區間內，本期突破或觸及防守才標首買或首賣。相鄰交易日直接從一側換到另一側才標反轉，同側延續不重複標首次。</p>
+      <p>法人共振指同日突破且三大法人合計買超，或觸及防守且合計賣超。缺資料不列入共振。持股頁另有成本與評分條件。</p>
+    </details>
   </section>;
 }

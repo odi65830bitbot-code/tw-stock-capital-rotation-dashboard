@@ -1977,7 +1977,6 @@ def main() -> int:
     unified_date = data_date or stock_date
 
     payloads = {
-        "investor_signals_latest.json": build_investor_signals(daily_price, institutional_flow),
         "sector_rotation_latest.json": sector_rotation_payload(reference, records, source_meta, unified_date),
         "cp_ranking_latest.json": make_cp_payload([dict(r) for r in records], unified_date),
         "bottom_fishing_latest.json": make_bottom_payload([dict(r) for r in records], unified_date),
@@ -2001,6 +2000,11 @@ def main() -> int:
     if factors_finmind is not None and not factors_finmind.empty:
         payloads["golden_exit_latest.json"] = make_golden_exit_payload(factors_finmind, unified_date)
 
+    payloads["investor_signals_latest.json"] = build_investor_signals(
+        daily_price, institutional_flow, payloads.get("golden_exit_latest.json", {}),
+        read_json(PUBLIC_DATA / "golden_exit_latest.json"),
+        read_json(PUBLIC_DATA / "investor_signals_latest.json"),
+    )
     generated_meta: dict[str, dict[str, Any]] = {}
     for filename, payload in payloads.items():
         write_json(filename, payload)
