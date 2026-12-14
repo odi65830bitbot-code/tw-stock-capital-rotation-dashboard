@@ -16,6 +16,11 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+try:
+    from .investor_signals import build_investor_signals
+except ImportError:
+    from investor_signals import build_investor_signals
+
 ROOT = Path(__file__).resolve().parents[1]
 PROCESSED = ROOT / "data" / "processed"
 PUBLIC_DATA = ROOT / "public" / "data"
@@ -1995,6 +2000,11 @@ def main() -> int:
     if factors_finmind is not None and not factors_finmind.empty:
         payloads["golden_exit_latest.json"] = make_golden_exit_payload(factors_finmind, unified_date)
 
+    payloads["investor_signals_latest.json"] = build_investor_signals(
+        daily_price, institutional_flow, payloads.get("golden_exit_latest.json", {}),
+        read_json(PUBLIC_DATA / "golden_exit_latest.json"),
+        read_json(PUBLIC_DATA / "investor_signals_latest.json"),
+    )
     generated_meta: dict[str, dict[str, Any]] = {}
     for filename, payload in payloads.items():
         write_json(filename, payload)
