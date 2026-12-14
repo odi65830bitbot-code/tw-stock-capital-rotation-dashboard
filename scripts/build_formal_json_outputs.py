@@ -16,6 +16,11 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+try:
+    from .investor_signals import build_investor_signals
+except ImportError:
+    from investor_signals import build_investor_signals
+
 ROOT = Path(__file__).resolve().parents[1]
 PROCESSED = ROOT / "data" / "processed"
 PUBLIC_DATA = ROOT / "public" / "data"
@@ -1972,6 +1977,7 @@ def main() -> int:
     unified_date = data_date or stock_date
 
     payloads = {
+        "investor_signals_latest.json": build_investor_signals(daily_price, institutional_flow),
         "sector_rotation_latest.json": sector_rotation_payload(reference, records, source_meta, unified_date),
         "cp_ranking_latest.json": make_cp_payload([dict(r) for r in records], unified_date),
         "bottom_fishing_latest.json": make_bottom_payload([dict(r) for r in records], unified_date),
