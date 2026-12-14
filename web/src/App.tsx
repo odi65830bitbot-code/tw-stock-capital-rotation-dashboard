@@ -1,3 +1,4 @@
+import InvestorHome from "./components/InvestorHome";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { readWatchlist, toggleWatchLabel } from "./integrations/openstock/model";
 import { createPortal } from "react-dom";
@@ -198,11 +199,7 @@ type GlobalNews = {
 
 const MENU: Array<{ key: MenuKey; label: string; desc: string }> = [
   { key: "openstock", label: "OpenStock 研究室", desc: "台股搜尋、圖表與公司研究" },
-  { key: "rotation", label: "輪動儀表板", desc: "總覽、CP、抄底" },
-  { key: "charts", label: "資金圖表", desc: "行星圖、河流與法人流向" },
-  { key: "flow", label: "資金流向", desc: "1/5/20/60 日法人淨流" },
-  { key: "strength", label: "強勢排行", desc: "Sector / Stock Alpha v4" },
-  { key: "map", label: "產業地圖", desc: "板塊清單、熱力圖、成分股" },
+  { key: "rotation", label: "投資決策首頁", desc: "持股警示、首買首賣、共振" },
   { key: "stock", label: "個股雷達", desc: "價格、法人、營收、籌碼趨勢" },
   { key: "bigMoney", label: "大戶動向", desc: "法人、主力 Proxy、夜盤" },
   { key: "chips", label: "籌碼分析", desc: "融資融券、借券、持股" },
@@ -215,6 +212,7 @@ const MENU: Array<{ key: MenuKey; label: string; desc: string }> = [
 ];
 
 const DATASETS: Array<Omit<DatasetBox, "status" | "data">> = [
+  { key: "investorSignals", label: "投資訊號", path: "/data/investor_signals_latest.json" },
   { key: "dataManifest", label: "資料批次 Manifest", path: "/data/data_manifest.json" },
   { key: "sectorRotation", label: "Sector Rotation", path: "/data/sector_rotation_latest.json" },
   { key: "sectorFlowHistory", label: "Sector Flow History", path: "/data/sector_flow_history.json" },
@@ -580,6 +578,7 @@ interface PageRouterProps {
   watchlist: string[];
   toggleWatch: (codeAndName: string) => void;
   portfolio: PortfolioItem[];
+  portfolioLoaded: boolean;
   setPortfolio: (p: PortfolioItem[]) => void;
   onNavigateToStock: (code: string) => void;
   onNavigateToSector: (sectorName: string) => void;
@@ -596,6 +595,7 @@ function PageRouter({
   watchlist,
   toggleWatch,
   portfolio,
+  portfolioLoaded,
   setPortfolio,
   onNavigateToStock,
   onNavigateToSector,
@@ -610,11 +610,7 @@ function PageRouter({
       </Suspense>;
     case "rotation":
       return (
-        <RotationDashboard
-          datasets={datasets}
-          onNavigateToStock={onNavigateToStock}
-          onNavigateToSector={onNavigateToSector}
-        />
+        <InvestorHome datasets={datasets} portfolio={portfolio} portfolioLoaded={portfolioLoaded} onNavigateToStock={onNavigateToStock} news={globalNews} />
       );
     case "charts":
       return (
@@ -857,7 +853,7 @@ function App() {
 
   const navigateToSector = (name: string) => {
     setSelectedSector(name);
-    setActive("flow");
+    setActive("rotation");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -897,6 +893,7 @@ function App() {
           watchlist={watchlist}
           toggleWatch={toggleWatch}
           portfolio={portfolio}
+          portfolioLoaded={portfolioLoaded}
           setPortfolio={setPortfolio}
           onNavigateToStock={navigateToStock}
           onNavigateToSector={navigateToSector}
